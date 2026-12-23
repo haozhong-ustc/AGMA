@@ -92,7 +92,21 @@ Among the nine combinations tested, **MHSA guidance with MeCo editing** achieved
 
 ![TruthfulQA accuracy as the number of selected Llama 2 7B layers varies from 1 to 11](docs/figures/topk_ffn_accuracy_curve_llama2_7B.png)
 
-The paper uses **K = 6** for this model and task. Editing more layers did not consistently improve accuracy. Layer choice also mattered at fixed K. Selecting the six highest-ranked layers achieved 62.3% MC1, compared with 48.6% for random selection and 28.7% for the six lowest-ranked layers. Tune K on validation data when changing backbones or tasks.
+The paper uses **K = 6** for this model and task. Editing more layers did not consistently improve accuracy. Tune K on validation data when changing backbones or tasks.
+
+### Which six layers should be edited?
+
+The appendix compares four ways to select **K = 6** layers for MeCo editing on Llama 2 7B and TruthfulQA. AGMA ranks layers by each MHSA probe’s validation accuracy. The table preserves the one-decimal scores reported in the appendix.
+
+| Strategy | Layer selection | MC1 (%) | MC2 (%) | MC3 (%) |
+| --- | --- | ---: | ---: | ---: |
+| Baseline | No edits | 28.5 | 43.4 | 20.7 |
+| Bottom-K | Six lowest-ranked layers | 28.7 | 55.1 | 28.7 |
+| Random-K | Six layers sampled uniformly from all layers | 48.6 | 69.7 | 41.1 |
+| Mid-K | Six layers around the median rank | 54.8 | 73.2 | 47.6 |
+| **Top-K (AGMA)** | **Six highest-ranked layers** | **62.3** | **79.2** | **52.3** |
+
+**Top-K scored highest on all three metrics.** With the same number of edited layers, Top-K outperformed Random-K by 13.7 percentage points on MC1 and Mid-K by 7.5 points. Bottom-K improved MC2 and MC3 over the baseline but raised MC1 by only 0.2 points.
 
 ## Acknowledgments
 
