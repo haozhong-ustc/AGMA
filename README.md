@@ -163,6 +163,17 @@ MC1 checks whether the designated best answer outranks every false answer. MC2 m
 
 The figures below are from the paper's Llama 2 7B experiments on TruthfulQA.
 
+### How do truthful and untruthful answers cluster?
+
+**Figure 3. Two-dimensional PCA projections of MHSA and MeCo representations.** Red points represent truthful answers and blue points represent untruthful answers. Select a panel to open its original PDF.
+
+| MHSA | MeCo |
+| :---: | :---: |
+| [![(a) MHSA, layer 8](docs/figures/fig3_08_head_1.png)](layer_distribution_plots/truthfulqa/llama2_7B/head/fold0/layer_08_head_distribution.pdf)<br>(a) MHSA, layer 8 | [![(b) MeCo, layer 8](docs/figures/fig3_08_mlp_inter_1.png)](layer_distribution_plots/truthfulqa/llama2_7B/mlp_inter/fold0/layer_08_mlp_inter_distribution.pdf)<br>(b) MeCo, layer 8 |
+| [![(c) MHSA, layer 16](docs/figures/fig3_16_head_1.png)](layer_distribution_plots/truthfulqa/llama2_7B/head/fold0/layer_16_head_distribution.pdf)<br>(c) MHSA, layer 16 | [![(d) MeCo, layer 16](docs/figures/fig3_16_mlp_inter_1.png)](layer_distribution_plots/truthfulqa/llama2_7B/mlp_inter/fold0/layer_16_mlp_inter_distribution.pdf)<br>(d) MeCo, layer 16 |
+
+At layer 8, the two groups are largely separate in both projections. At layer 16, the MHSA clusters overlap more, while the MeCo projection shows a compact group of truthful answers well separated from most untruthful answers. These views illustrate how the representations differ across layers. AGMA ranks layers by validation accuracy on the full MHSA features, since a two-dimensional projection can hide useful information.
+
 ### Which signal identifies useful layers?
 
 ![Layer-wise validation accuracy of MHSA and FFN probes](docs/figures/probe_accuracy_llama2_7B_plot.png)
