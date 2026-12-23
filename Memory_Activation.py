@@ -226,7 +226,6 @@ def main():
             max_seq_length=400,
             data_collator=data_collator,
             args=training_args,
-            peft_config='None',
         )
 
     if args.run_mode != 'test':

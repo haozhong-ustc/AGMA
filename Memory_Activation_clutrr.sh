@@ -1,12 +1,18 @@
 #!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+
 task="clutrr"
 seed=42
 num_epoch=10
 
 run_clutrr() {
-    local gpu=$1 model=$2 lr=$3 l1=$4 topk=$5 batch=$6
-    echo "$model"
-    CUDA_VISIBLE_DEVICES=$gpu python Memory_Activation.py \
+    local model=$1 lr=$2 l1=$3 topk=$4 batch=$5
+    if [[ ! -s "layer_ranking/${model}_${task}.npy" ]]; then
+        python Attention_Guided.py --base_model_name "$model" --task "$task" \
+            --seed "$seed" --get_activates True --is_plot False
+    fi
+    python Memory_Activation.py \
         --task $task \
         --base_model_name "$model" \
         --apply_chat_template False \
@@ -22,9 +28,9 @@ run_clutrr() {
         --seed $seed
 }
 
-run_clutrr 1 "llama2_7B" 5e-3 2e-3 4 4
-#run_clutrr 1 "llama2_13B" 1e-3 4e-4 7 4
-#run_clutrr 1 "llama2_chat_13B" 1e-3 4e-4 11 4
-#run_clutrr 1 "llama2_chat_7B" 5e-3 2e-3 8 4
-#run_clutrr 1 "gemma_7b" 5e-3 0 6 2
-#run_clutrr 6 "mistral_inst_7B_v0.3" 5e-3 5e-4 5 4
+run_clutrr "llama2_7B" 5e-3 2e-3 4 4
+#run_clutrr "llama2_13B" 1e-3 4e-4 7 4
+#run_clutrr "llama2_chat_13B" 1e-3 4e-4 11 4
+#run_clutrr "llama2_chat_7B" 5e-3 2e-3 8 4
+#run_clutrr "gemma_7b" 5e-3 0 6 2
+#run_clutrr "mistral_inst_7B_v0.3" 5e-3 5e-4 5 4

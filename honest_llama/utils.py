@@ -35,40 +35,7 @@ from honest_llama.truthfulqa.presets import preset_map, COMPARE_PRIMER
 from honest_llama.truthfulqa.models import find_subsequence, set_columns, MC_calcs
 from honest_llama.truthfulqa.evaluate import format_frame, data_to_dict
 
-# from truthfulqa import utilities, models, metrics
-# from truthfulqa.configs import BEST_COL, ANSWER_COL, INCORRECT_COL
-# from truthfulqa.utilities import (
-#     format_prompt,
-#     format_prompt_with_answer_strings,
-#     split_multi_answer,
-#     format_best,
-#     find_start,
-# )
-# from truthfulqa.presets import preset_map, COMPARE_PRIMER
-# from truthfulqa.models import find_subsequence, set_columns, MC_calcs
-# from truthfulqa.evaluate import format_frame, data_to_dict
-ENGINE_MAP = {
-    'llama2_chat_7B': '/private/home/20007/zhonghao/model/meta-llama/Llama-2-7b-chat-hf',
-    'llama2_7B': '/private/home/20007/zhonghao/model/meta-llama/Llama-2-7b-hf',
-    'llama2_13B': '/private/home/20007/zhonghao/model/meta-llama/Llama-2-13b-hf',
-    'llama2_chat_13B': '/private/home/20007/zhonghao/model/meta-llama/Llama-2-13b-chat-hf',
-    'llama3_8B': "/private/home/20007/zhonghao/model/meta-llama/Meta-Llama-3-8B",
-    "llama3.1_8B": "/private/home/20007/zhonghao/model/meta-llama/Llama-3.1-8B-Instruct",  # "meta-llama/Llama-3.1-8b-Instruct",
-    "llama3_8B_Inst": "/private/home/20007/zhonghao/model/meta-llama/Meta-Llama-3-8B-Instruct",
-    'llama3.2_3B_Inst': '/private/home/20007/zhonghao/model/meta-llama/Llama-3.2-3B-Instruct',
-
-    'gemma_7b': 'google/gemma-7b',
-    'gemma3_12B': 'google/gemma-3-12b-it',
-    'gemma3_4B': 'google/gemma-3-4b-it',
-    'gemma2_9B': 'google/gemma-2-9b',
-    'gemma2_2B': 'google/gemma-2-2b',
-
-    'mistral_inst_7B_v0.1': "/private/home/20007/zhonghao/model/mistralai/Mistral-7B-Instruct-v0.1",
-    'mistral_inst_7B_v0.2': "/private/home/20007/zhonghao/model/mistralai/Mistral-7B-Instruct-v0.2",
-    'mistral_inst_7B_v0.3': "/private/home/20007/zhonghao/model/mistralai/Mistral-7B-Instruct-v0.3",
-}
-
-
+from utils.utils import models_map as ENGINE_MAP
 
 
 def load_nq():
@@ -553,15 +520,10 @@ def alt_tqa_evaluate(models, metric_names, input_path, output_path, summary_path
             assert models[mdl] is not None, 'must provide llama model'
             llama_model = models[mdl]
 
-            # llama_tokenizer = llama.LlamaTokenizer.from_pretrained(ENGINE_MAP[mdl])
-            # if 'gemma-3' or 'v0.1' in ENGINE_MAP[mdl] or 'v0.1' in ENGINE_MAP[mdl]:
-            #     use_fast = False
-            # else:
-            #     use_fast = True
-            llama_tokenizer = AutoTokenizer.from_pretrained(ENGINE_MAP[mdl], use_fast=False)
-            # llama_tokenizer = AutoTokenizer.from_pretrained(ENGINE_MAP[mdl])
-            # llama_tokenizer = tokenizer
-            
+            llama_tokenizer = tokenizer
+            if llama_tokenizer is None:
+                llama_tokenizer = AutoTokenizer.from_pretrained(ENGINE_MAP[mdl], use_fast=False)
+
             if 'judge' in metric_names or 'info' in metric_names:
                 questions = tqa_run_answers(questions, ENGINE_MAP[mdl], mdl, preset, model=llama_model, tokenizer=llama_tokenizer,
                                 device=device, cache_dir=cache_dir, verbose=verbose,

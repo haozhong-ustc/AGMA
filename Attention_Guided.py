@@ -17,7 +17,7 @@ from dataset.factor.eval_factuality import read_data
 from models.modeling_gemma import GemmaForCausalLM
 from models.modeling_llama import LlamaForCausalLM
 from models.modeling_mistral import MistralForCausalLM
-from utils.utils import *
+from utils.utils import models_map
 
 
 def tokenize_truthfulqa(df, tokenizer):
@@ -96,64 +96,53 @@ def tokenize_clutrr(json_path, tokenizer, is_gemma):
     return prompts, labels
 
 
+@torch.no_grad()
 def get_model_activations(model, prompt, device, heads, mlps):
-    with torch.no_grad():
-        prompt = prompt.to(device)
-        with TraceDict(model, heads + mlps) as ret:
-            output = model(prompt, output_hidden_states=True)
+    with TraceDict(model, heads + mlps) as traces:
+        output = model(prompt.to(device), output_hidden_states=bool(mlps), use_cache=False)
 
-        def last_token_np(tensors):
-            return torch.stack([t.squeeze(0)[-1] for t in tensors]).detach().cpu().numpy()
+    def last_token_np(tensors):
+        return torch.stack([t[0, -1] for t in tensors]).cpu().numpy()
 
-        hidden_states = last_token_np(output.hidden_states)
-        head_states = last_token_np([ret[h].output for h in heads])
-        mlp_states = last_token_np([ret[m].output for m in mlps])
-        mlp_inter_states = last_token_np([layer.mlp.intermediate_states for layer in model.model.layers])
-
-    return hidden_states, head_states, mlp_states, mlp_inter_states
+    features = {'head_wise': last_token_np(traces[h].output for h in heads)}
+    if mlps:
+        features['layer_wise'] = last_token_np(output.hidden_states)
+        features['mlp_wise'] = last_token_np(traces[m].output for m in mlps)
+        features['mlp_inter_wise'] = last_token_np(layer.mlp.intermediate_states for layer in model.model.layers)
+    return features
 
 
-def extract_and_save_activations(model, prompts, labels, save_dir, mode, device, clear_cache=False):
-    num_layers = model.config.num_hidden_layers
-    heads = [f"model.layers.{i}.self_attn.o_proj" for i in range(num_layers)]
-    mlps = [f"model.layers.{i}.mlp" for i in range(num_layers)]
-
+def extract_and_save_activations(model, prompts, labels, save_dir, mode, device, full=True):
+    layers = range(model.config.num_hidden_layers)
+    heads = [f"model.layers.{i}.self_attn.o_proj" for i in layers]
+    mlps = [f"model.layers.{i}.mlp" for i in layers] if full else []
     model.to(device).eval()
-    layer_acts, head_acts, mlp_acts, mlp_inter_acts = [], [], [], []
-
-    print("Getting activations")
-    for prompt in tqdm.tqdm(prompts):
-        h_state, head_state, mlp_state, mlp_inter_state = get_model_activations(model, prompt, device, heads, mlps)
-        layer_acts.append(h_state)
-        head_acts.append(head_state)
-        mlp_acts.append(mlp_state)
-        mlp_inter_acts.append(mlp_inter_state)
-        if clear_cache:
-            torch.cuda.empty_cache()
-
     os.makedirs(save_dir, exist_ok=True)
+
+    # Stream each example to disk instead of keeping all activations in RAM.
+    arrays = {}
+    for i, prompt in enumerate(tqdm.tqdm(prompts, desc=f"Extracting {mode}")):
+        for name, values in get_model_activations(model, prompt, device, heads, mlps).items():
+            if i == 0:
+                arrays[name] = np.lib.format.open_memmap(
+                    f"{save_dir}/{mode}_{name}.npy", mode="w+", dtype=values.dtype,
+                    shape=(len(prompts), *values.shape)
+                )
+            arrays[name][i] = values
     np.save(f"{save_dir}/{mode}_labels.npy", labels)
-    np.save(f"{save_dir}/{mode}_layer_wise.npy", layer_acts)
-    np.save(f"{save_dir}/{mode}_head_wise.npy", head_acts)
-    np.save(f"{save_dir}/{mode}_mlp_wise.npy", mlp_acts)
-    np.save(f"{save_dir}/{mode}_mlp_inter_wise.npy", mlp_inter_acts)
 
 
-def load_features(feature_dir, include_mlp_inter=True):
-    dataset = {'train': {}, 'val': {}, 'test': {}}
-    key_map = {
-        'labels': 'labels',
-        'layer': 'layer_wise',
-        'head': 'head_wise',
-        'mlp': 'mlp_wise',
+def load_features(feature_dir, full=True):
+    key_map = {'labels': 'labels', 'head': 'head_wise'}
+    if full:
+        key_map.update(layer='layer_wise', mlp='mlp_wise', FFN_key='mlp_inter_wise')
+    return {
+        mode: {
+            key: np.load(f"{feature_dir}/{mode}_{suffix}.npy", mmap_mode='r')
+            for key, suffix in key_map.items()
+        }
+        for mode in ['train', 'val']
     }
-    if include_mlp_inter:
-        key_map['FFN_key'] = 'mlp_inter_wise'
-
-    for mode in ['train', 'val']:
-        for key, suffix in key_map.items():
-            dataset[mode][key] = np.load(f"{feature_dir}/{mode}_{suffix}.npy")
-    return dataset
 
 
 def train_probes(seed, train_acts, val_acts, train_labels, val_labels, num_layers):
@@ -175,12 +164,12 @@ def get_topk_ranking(train_acts, val_acts, train_labels, val_labels, num_layers,
 def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument('--seed', type=int, default=42, help='Random seed')
-    parser.add_argument('--task', type=str, default='truthfulqa', help='Task dataset name')
-    parser.add_argument('--factor_task', type=str, default='expert', help='Subtask name for FACTOR')
+    parser.add_argument('--task', type=str, default='truthfulqa', choices=['truthfulqa', 'factor', 'mquake', 'clutrr'], help='Task dataset name')
+    parser.add_argument('--factor_task', type=str, default='expert', choices=['expert'], help='Subtask name for FACTOR')
     parser.add_argument('--base_model_name', type=str, default='mistral_inst_7B_v0.2', help='Base model key')
-    parser.add_argument('--hf_cache_dir', type=str, default='./hf_cache/.cache', help='HuggingFace cache directory')
+    parser.add_argument('--hf_cache_dir', type=str, default=None, help='HuggingFace cache directory')
     parser.add_argument('--device', type=str, default='cuda', help='Device to load the model')
-    parser.add_argument('--fold_num', type=int, default=0, help='Fold index (0 or 1) for two-fold cross-validation')
+    parser.add_argument('--fold_num', type=int, choices=[0, 1], default=None, help='TruthfulQA fold (default: both)')
     parser.add_argument('--get_activates', default=True, type=lambda x: str(x).lower() == 'true')
     parser.add_argument('--is_plot', default=True, type=lambda x: str(x).lower() == 'true')
     parser.add_argument('--apply_chat_template', default=False, type=lambda x: str(x).lower() == 'true')
@@ -231,76 +220,61 @@ def main():
 
     is_gemma = 'gemma' in args.base_model_name
 
+    os.makedirs('layer_ranking', exist_ok=True)
+    os.makedirs('probe_acc', exist_ok=True)
+    folds = range(2) if args.fold_num is None else [args.fold_num]
+    feature_dir = f'./dataset/{args.task}/features/{args.base_model_name}'
+    if args.task == 'factor':
+        feature_dir = f'./dataset/factor/features/{args.factor_task}/{args.base_model_name}/seed{seed}'
+
     # Step 1: Extract and save hidden activations
     if args.get_activates:
         for mode in ['train', 'val']:
             if args.task == 'truthfulqa':
-                for fold in range(2):
-                    args.fold_num = fold
+                for fold in folds:
                     df = pd.read_csv(f'./dataset/truthfulqa/fold_{fold}_{mode}_seed_{seed}.csv')
                     prompts, labels = tokenize_truthfulqa(df, tokenizer)
-                    save_dir = f'./dataset/truthfulqa/features/{args.base_model_name}/fold_{fold}_seed_{seed}'
+                    save_dir = f'{feature_dir}/fold_{fold}_seed_{seed}'
                     extract_and_save_activations(model, prompts, labels, save_dir, mode, device)
 
-            elif args.task == 'mquake':
-                prompts, labels = tokenize_mquake(f'./dataset/mquake/{mode}.jsonl', tokenizer, is_gemma)
-                save_dir = f'./dataset/mquake/features/{args.base_model_name}'
-                extract_and_save_activations(model, prompts, labels, save_dir, mode, device)
+                continue
 
+            if args.task == 'mquake':
+                prompts, labels = tokenize_mquake(f'./dataset/mquake/{mode}.jsonl', tokenizer, is_gemma)
             elif args.task == 'clutrr':
                 prompts, labels = tokenize_clutrr(f'./dataset/clutrr/{mode}.json', tokenizer, is_gemma)
-                save_dir = f'./dataset/clutrr/features/{args.base_model_name}'
-                extract_and_save_activations(model, prompts, labels, save_dir, mode, device)
-
             elif args.task == 'factor':
-                for fold in range(2):
-                    args.fold_num = fold
-                    raw_data = read_data(f'./dataset/factor/{args.factor_task}/fold{fold}/{mode}_seed{seed}.csv', 'turncated_prefixes')
-                    if args.factor_task == 'expert':
-                        prompts, labels = tokenize_factor_expert(raw_data, tokenizer)
-                    save_dir = f'./dataset/factor/features/{args.factor_task}/{args.base_model_name}/fold{fold}_seed{seed}'
-                    extract_and_save_activations(model, prompts, labels, save_dir, mode, device, clear_cache=True)
+                raw_data = read_data(f'./dataset/factor/{args.factor_task}/{mode}_seed{seed}.csv', 'turncated_prefixes')
+                prompts, labels = tokenize_factor_expert(raw_data, tokenizer)
+            extract_and_save_activations(model, prompts, labels, feature_dir, mode, device, full=False)
 
     # Step 2: Train linear probes and save layer rankings
     num_layers = model.config.num_hidden_layers
-    results = {'fold0': {}, 'fold1': {}}
+    if args.task != 'truthfulqa':
+        dataset = load_features(feature_dir, full=False)
+        ranking, _, _ = get_topk_ranking(
+            dataset['train']['head'], dataset['val']['head'],
+            dataset['train']['labels'], dataset['val']['labels'], num_layers, seed
+        )
+        suffix = f'_{args.factor_task}' if args.task == 'factor' else ''
+        np.save(f'layer_ranking/{args.base_model_name}_{args.task}{suffix}.npy', ranking)
+        return
 
-    if args.task == 'truthfulqa':
-        fold = 1
-        args.fold_num = fold
-        feature_dir = f'./dataset/truthfulqa/features/{args.base_model_name}/fold_{fold}_seed_{seed}'
-        dataset = load_features(feature_dir, include_mlp_inter=True)
-
+    for fold in folds:
+        results = {}
+        dataset = load_features(f'{feature_dir}/fold_{fold}_seed_{seed}')
         for feat_type in ['head', 'mlp', 'layer', 'FFN_key']:
-            print(f'save {feat_type} layer rank.\n')
-            topk_ranking, _, all_acc_np = get_topk_ranking(
+            ranking, _, accuracy = get_topk_ranking(
                 dataset['train'][feat_type], dataset['val'][feat_type],
                 dataset['train']['labels'], dataset['val']['labels'], num_layers, seed
             )
-            results[f'fold{fold}'][feat_type] = all_acc_np
-            np.save(f'./layer_ranking/{args.base_model_name}_{args.task}_{feat_type}_fold{fold}_seed_{seed}.npy', topk_ranking)
-            np.save(f'./probe_acc/{args.base_model_name}_{args.task}_{feat_type}_fold{fold}_seed_{seed}.npy', all_acc_np)
+            results[feat_type] = accuracy
+            filename = f'{args.base_model_name}_{args.task}_{feat_type}_fold{fold}_seed_{seed}.npy'
+            np.save(f'layer_ranking/{filename}', ranking)
+            np.save(f'probe_acc/{filename}', accuracy)
 
-    elif args.task == 'factor':
-        feature_dir = f'./dataset/factor/features/{args.factor_task}/{args.base_model_name}/fold{args.fold_num}_seed{seed}'
-        dataset = load_features(feature_dir, include_mlp_inter=False)
-        topk_ranking, _, _ = get_topk_ranking(
-            dataset['train']['head'], dataset['val']['head'],
-            dataset['train']['labels'], dataset['val']['labels'], num_layers, seed
-        )
-        np.save(f'./layer_ranking/{args.base_model_name}_{args.task}_{args.factor_task}_fold{args.fold_num}_seed_{seed}.npy', topk_ranking)
-
-    elif args.task in ['clutrr', 'mquake']:
-        feature_dir = f'./dataset/{args.task}/features/{args.base_model_name}'
-        dataset = load_features(feature_dir, include_mlp_inter=True)
-        topk_ranking, _, _ = get_topk_ranking(
-            dataset['train']['head'], dataset['val']['head'],
-            dataset['train']['labels'], dataset['val']['labels'], num_layers, seed
-        )
-        np.save(f'./layer_ranking/{args.base_model_name}_{args.task}.npy', topk_ranking)
-
-    # Step 3: Plot layer-wise probe accuracies
-    if args.is_plot:
+        if not args.is_plot:
+            continue
         layers = list(range(1, num_layers + 1))
         curves = [
             ('head', 'MHSA', '#d62728', '-', 'o'),
@@ -312,7 +286,7 @@ def main():
         fig, ax = plt.subplots(figsize=(12, 6), dpi=150)
         for key, label, color, linestyle, marker in curves:
             ax.plot(
-                layers, results['fold1'][key],
+                layers, results[key],
                 color=color, linestyle=linestyle, linewidth=2,
                 marker=marker, markersize=6, label=label
             )
@@ -325,8 +299,9 @@ def main():
         ax.legend(loc='upper right', frameon=True, edgecolor='lightgray', fontsize=10)
 
         plt.tight_layout()
-        plt.savefig(f'probe_plot/{args.base_model_name}_layer_accuracy.png', dpi=300, bbox_inches='tight')
-        plt.show()
+        os.makedirs('probe_plot', exist_ok=True)
+        fig.savefig(f'probe_plot/{args.base_model_name}_fold{fold}_layer_accuracy.png', dpi=300, bbox_inches='tight')
+        plt.close(fig)
 
 
 if __name__ == '__main__':

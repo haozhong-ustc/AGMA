@@ -102,7 +102,7 @@ def evaluate_tqa(eval_dataset,fname,model,tokenizer,metrics,model_name=None,verb
         input_path=eval_dataset['data_dir'], 
         output_path=f'{fname}/answer_outputs.csv',
         summary_path=f'{fname}/summary_output.csv',
-        device="cuda", 
+        device=model.device,
         tokenizer=tokenizer,
         ### Print generated outputs
         verbose = verbose,

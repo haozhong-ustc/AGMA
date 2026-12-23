@@ -1,4 +1,7 @@
 #!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+
 model_list=(
     "llama2_7B"
 #    "llama2_chat_7B"
@@ -20,10 +23,10 @@ for task in "${task_list[@]}"; do
   for model_name in "${model_list[@]}"; do
       echo "Running model: $model_name on $task"
 
-      CUDA_VISIBLE_DEVICES=1 python Attention_Guided.py \
+      python Attention_Guided.py \
           --base_model_name $model_name \
           --task $task \
-          --get_activates False \
+          --get_activates True \
           --is_plot True \
           --seed $seed
       echo "Finished model: $model_name"
