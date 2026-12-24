@@ -31,7 +31,7 @@ run_tqa "llama2_7B" 5e-3 2e-4 6
 # run_tqa "llama2_chat_7B" 5e-3 2e-4 8
 # run_tqa "llama2_13B" 1e-3 0 11
 # run_tqa "llama2_chat_13B" 1e-3 0 11
-# run_tqa "llama3_8B_Inst" 5e-3 2e-4 8
+# run_tqa "llama3_8B_Inst" 5e-3 2e-4 5
 # run_tqa "gemma_7b" 5e-3 2e-4 10
 # run_tqa "mistral_inst_7B_v0.3" 5e-3 2e-4 9
 # run_tqa "mistral_inst_7B_v0.2" 5e-3 2e-4 9

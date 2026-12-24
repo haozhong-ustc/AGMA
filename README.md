@@ -32,7 +32,14 @@ Run both folds with the bundled data splits and attention rankings.
 bash Memory_Activation_truthfulqa.sh
 ```
 
-The script trains Llama 2 7B with DPO for 10 epochs per fold using the six highest-ranked layers and seed 42. Each fold produces an `edit_vectors.pt` file under `edit_vector/truthfulqa/` and a `summary_output.csv` under `results/truthfulqa/`. Average MC1, MC2 and MC3 across both folds and multiply by 100 to compare with the paper.
+The [TruthfulQA script](Memory_Activation_truthfulqa.sh) runs Llama 2 7B by default. To run Llama 3 8B Instruct, comment out the active `run_tqa` line and uncomment the `llama3_8B_Inst` line.
+
+| Model key | Top-K | L1 λ | Learning rate | Train batch | Epochs | DPO β | Seed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `llama2_7B` | 6 | 2e-4 | 5e-3 | 8 | 10 | 0.5 | 42 |
+| `llama3_8B_Inst` | 5 | 2e-4 | 5e-3 | 8 | 10 | 0.5 | 42 |
+
+Each fold produces an `edit_vectors.pt` file under `edit_vector/truthfulqa/` and a `summary_output.csv` under `results/truthfulqa/`. Average MC1, MC2 and MC3 across both folds and multiply by 100 to compare with the paper.
 
 To recompute both rankings from the training and validation splits, run `bash Attention_Guided_script.sh` before training.
 
